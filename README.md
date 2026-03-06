@@ -23,7 +23,7 @@ git clone git@github.com:mborisyak/doe.git
 - [Quick Start](#quick-start)
 - [Running the MCP Server](#running-the-mcp-server)
 - [Tool Contracts (v1.0)](#tool-contracts-v10)
-- [Dynamic model_spec format (enzyme_model_from_dict_v1)](#dynamic-model_spec-format-enzyme_model_from_dict_v1)
+- [Dynamic model_spec format](#dynamic-model_spec-format)
 - [Response Envelope](#response-envelope)
 - [Error Handling](#error-handling)
 - [Determinism](#determinism)
@@ -37,15 +37,11 @@ git clone git@github.com:mborisyak/doe.git
 
 
 - `contract_version`: `1.0`
-- `model_identifier`:
-  - `simple_enzyme_v1`
-  - `enzyme_model_from_dict_v1`
+- model input: required `model_spec` JSON object (CustomODESystem schema)
 - parameter names: `q`, `K_A`, `K_B`
 - condition fields: `A`, `B`, `E`, `temperature`
 
-The model is implemented in-process (`SimpleEnzymeModel`) and backed by the local `doe` package in this repository.
-The engine resolves models from `model_identifier` through a registry/factory map.
-For `enzyme_model_from_dict_v1`, `model_spec` is required and instantiated as DOE `CustomODESystem`.
+The engine constructs the model directly from `model_spec` using DOE `CustomODESystem`.
 
 ## Architecture
 
@@ -148,11 +144,10 @@ Fits model parameters from historical data using `doe.inference.maximum_likeliho
 #### Request fields
 
 - `contract_version` (optional, default: `"1.0"`)
-- `model_identifier` (optional, default: `"simple_enzyme_v1"`)
-- `model_spec` (optional for built-in model, required when `model_identifier == "enzyme_model_from_dict_v1"`; must follow `CustomODESystem` schema)
+- `model_spec` (required; must follow `CustomODESystem` schema)
 - `conditions` (required): map `label -> {A, B, E, temperature}`
 - `measurements` (required): map `label -> {timestamps[], measurements[]}`
-- `parameter_ranges` (required): `{q: [low, high], K_A: [...], K_B: [...]}`
+- parameter bounds come from `model_spec.parameters`
 - `initial_parameters` (optional): `{q, K_A, K_B}`
 - `optimizer` (optional):
   - `iterations` (default `512`)
@@ -164,7 +159,14 @@ Fits model parameters from historical data using `doe.inference.maximum_likeliho
 ```json
 {
   "contract_version": "1.0",
-  "model_identifier": "simple_enzyme_v1",
+  "model_spec": {
+    "states": ["A", "B", "E"],
+    "parameters": {"q": [100.0, 2000.0], "K_A": [0.01, 2.0], "K_B": [0.01, 2.0]},
+    "initial_state": {"A": "A0", "B": "B0", "E": "E0"},
+    "algebraics": {"rate": "E * q * A / (K_A + A) * B / (K_B + B)"},
+    "rhs": {"A": "-rate", "B": "-rate", "E": "0"},
+    "observables": {"A": "A"}
+  },
   "conditions": {
     "experiment 1": {"A": 1.0, "B": 2.0, "E": 1.0, "temperature": 10.0},
     "experiment 2": {"A": 1.0, "B": 1.2, "E": 1.0, "temperature": 50.0}
@@ -178,11 +180,6 @@ Fits model parameters from historical data using `doe.inference.maximum_likeliho
       "timestamps": [3.0, 6.0, 9.0],
       "measurements": [0.5427, 0.3294, 0.2296]
     }
-  },
-  "parameter_ranges": {
-    "q": [100.0, 2000.0],
-    "K_A": [0.01, 2.0],
-    "K_B": [0.01, 2.0]
   },
   "optimizer": {"iterations": 64, "rtol": 1e-6, "dtype": "float32"}
 }
@@ -200,7 +197,7 @@ Fits model parameters from historical data using `doe.inference.maximum_likeliho
     "experiment 2": [0.55, 0.34, 0.24]
   },
   "metadata": {
-    "model_identifier": "simple_enzyme_v1",
+    "model_identifier": "enzyme_model_from_dict_v1",
     "model_version": "1.0.0",
     "solver": {
       "id": "optax.lbfgs",
@@ -228,10 +225,9 @@ Proposes new experiment conditions via `doe.doe.Fisher.propose`.
 #### Request fields
 
 - `contract_version` (optional, default: `"1.0"`)
-- `model_identifier` (optional, default: `"simple_enzyme_v1"`)
-- `model_spec` (optional for built-in model, required when `model_identifier == "enzyme_model_from_dict_v1"`; must follow `CustomODESystem` schema)
+- `model_spec` (required; must follow `CustomODESystem` schema)
 - `condition_ranges` (required): bounds for `A`, `B`, `E`, `temperature`
-- `parameter_ranges` (required): bounds for `q`, `K_A`, `K_B`
+- parameter bounds come from `model_spec.parameters`
 - `parameters` (required): current parameter estimate `{q, K_A, K_B}`
 - `history` (required):
   - `conditions`: map `label -> condition`
@@ -246,20 +242,24 @@ Proposes new experiment conditions via `doe.doe.Fisher.propose`.
 
 #### Example request
 
+Parames for model_spec are extracted from simple.json file from (https://github.com/mborisyak/doe)
+
 ```json
 {
   "contract_version": "1.0",
-  "model_identifier": "simple_enzyme_v1",
+  "model_spec": {
+    "states": ["A", "B", "E"],
+    "parameters": {"q": [100.0, 2000.0], "K_A": [0.01, 2.0], "K_B": [0.01, 2.0]},
+    "initial_state": {"A": "A0", "B": "B0", "E": "E0"},
+    "algebraics": {"rate": "E * q * A / (K_A + A) * B / (K_B + B)"},
+    "rhs": {"A": "-rate", "B": "-rate", "E": "0"},
+    "observables": {"A": "A"}
+  },
   "condition_ranges": {
     "A": [0.1, 5.0],
     "B": [0.1, 5.0],
     "E": [0.1, 5.0],
     "temperature": [0.0, 100.0]
-  },
-  "parameter_ranges": {
-    "q": [100.0, 2000.0],
-    "K_A": [0.01, 2.0],
-    "K_B": [0.01, 2.0]
   },
   "parameters": {"q": 818.4, "K_A": 0.42, "K_B": 0.67},
   "history": {
@@ -297,7 +297,7 @@ Proposes new experiment conditions via `doe.doe.Fisher.propose`.
   ],
   "loss_trace": [12.8, 10.1, 8.3],
   "metadata": {
-    "model_identifier": "simple_enzyme_v1",
+    "model_identifier": "enzyme_model_from_dict_v1",
     "model_version": "1.0.0",
     "solver": {
       "id": "fisher.armijo",
@@ -318,9 +318,10 @@ Proposes new experiment conditions via `doe.doe.Fisher.propose`.
 }
 ```
 
-### Dynamic model_spec format (enzyme_model_from_dict_v1)
+### Dynamic model_spec format
 
 Dynamic model specs are passed directly to DOE `CustomODESystem`.
+Parames for model_spec are extracted from simple.json file from (https://github.com/mborisyak/doe)
 
 Example:
 
@@ -351,10 +352,7 @@ Example:
 }
 ```
 
-Notes:
 
-- Legacy dynamic fields (`spec_version`, `parameter_names`, `state_names`, `condition_names`, `observe`, `rhs.derivatives`) are not used in current runtime.
-- No compatibility adapter is enabled; send the `CustomODESystem` schema above.
 
 ## Response Envelope
 

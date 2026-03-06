@@ -43,7 +43,6 @@ def _dynamic_model_spec() -> Dict[str, Any]:
 def _estimate_payload() -> Dict[str, Any]:
     return {
         "contract_version": "1.0",
-        "model_identifier": DYNAMIC_MODEL_IDENTIFIER,
         "model_spec": _dynamic_model_spec(),
         "conditions": {
             "experiment 1": {"A": 1.0, "B": 2.0, "E": 1.0, "temperature": 10.0},
@@ -59,29 +58,18 @@ def _estimate_payload() -> Dict[str, Any]:
                 "measurements": [0.54, 0.33, 0.23],
             },
         },
-        "parameter_ranges": {
-            "q": [100.0, 2000.0],
-            "K_A": [0.01, 2.0],
-            "K_B": [0.01, 2.0],
-        },
     }
 
 
 def _propose_payload() -> Dict[str, Any]:
     return {
         "contract_version": "1.0",
-        "model_identifier": DYNAMIC_MODEL_IDENTIFIER,
         "model_spec": _dynamic_model_spec(),
         "condition_ranges": {
             "A": [0.1, 5.0],
             "B": [0.1, 5.0],
             "E": [0.1, 5.0],
             "temperature": [0.0, 100.0],
-        },
-        "parameter_ranges": {
-            "q": [100.0, 2000.0],
-            "K_A": [0.01, 2.0],
-            "K_B": [0.01, 2.0],
         },
         "parameters": {
             "q": 818.4,

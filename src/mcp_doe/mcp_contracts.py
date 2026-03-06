@@ -10,9 +10,6 @@ except ImportError:  # pragma: no cover
 
 TOOL_CONTRACT_VERSION = "1.0"
 DYNAMIC_MODEL_IDENTIFIER = "enzyme_model_from_dict_v1"
-SUPPORTED_MODEL_IDENTIFIERS: Tuple[str, ...] = (
-    DYNAMIC_MODEL_IDENTIFIER,
-)
 
 REQUIRED_PARAMETER_NAMES: Tuple[str, ...] = ("q", "K_A", "K_B")
 REQUIRED_CONDITION_NAMES: Tuple[str, ...] = ("A", "B", "E", "temperature")
@@ -83,6 +80,25 @@ def _validate_scalar_map(
     return cleaned
 
 
+def _validate_model_spec_input(value: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(value, dict) or not value:
+        raise ValueError("model_spec must be a non-empty object.")
+
+    parameters = value.get("parameters")
+    if not isinstance(parameters, dict):
+        raise ValueError("model_spec.parameters must be an object.")
+
+    cleaned_parameters = _validate_range_map(
+        map_name="model_spec.parameters",
+        value=parameters,
+        required_keys=REQUIRED_PARAMETER_NAMES,
+    )
+
+    normalized = dict(value)
+    normalized["parameters"] = cleaned_parameters
+    return normalized
+
+
 class StrictBaseModel(BaseModel):
     class Config:
         extra = "forbid"
@@ -108,11 +124,9 @@ class OptimizerConfigPayload(TypedDict, total=False):
 
 class EstimateDoeParametersRequestPayload(TypedDict):
     contract_version: NotRequired[str]
-    model_identifier: NotRequired[str]
-    model_spec: NotRequired[Dict[str, Any]]
+    model_spec: Required[Dict[str, Any]]
     conditions: Required[Dict[str, ConditionPayload]]
     measurements: Required[Dict[str, MeasurementSeriesPayload]]
-    parameter_ranges: Required[Dict[str, List[float]]]
     initial_parameters: NotRequired[Dict[str, float]]
     optimizer: NotRequired[OptimizerConfigPayload]
 
@@ -133,10 +147,8 @@ class ProposalConfigPayload(TypedDict, total=False):
 
 class ProposeDoeExperimentsRequestPayload(TypedDict):
     contract_version: NotRequired[str]
-    model_identifier: NotRequired[str]
-    model_spec: NotRequired[Dict[str, Any]]
+    model_spec: Required[Dict[str, Any]]
     condition_ranges: Required[Dict[str, List[float]]]
-    parameter_ranges: Required[Dict[str, List[float]]]
     parameters: Required[Dict[str, float]]
     history: Required[HistoryPayload]
     proposal_config: Required[ProposalConfigPayload]
@@ -214,11 +226,9 @@ class OptimizerConfig(StrictBaseModel):
 
 class EstimateDoeParametersRequest(StrictBaseModel):
     contract_version: str = Field(TOOL_CONTRACT_VERSION)
-    model_identifier: str = Field(DYNAMIC_MODEL_IDENTIFIER)
-    model_spec: Optional[Dict[str, Any]] = None
+    model_spec: Dict[str, Any]
     conditions: Dict[str, Condition]
     measurements: Dict[str, MeasurementSeries]
-    parameter_ranges: Dict[str, List[float]]
     initial_parameters: Optional[Dict[str, float]] = None
     optimizer: OptimizerConfig = Field(default_factory=OptimizerConfig)
 
@@ -230,14 +240,9 @@ class EstimateDoeParametersRequest(StrictBaseModel):
             )
         return value
 
-    @validator("model_identifier")
-    def validate_model_identifier(cls, value: str) -> str:
-        if value not in SUPPORTED_MODEL_IDENTIFIERS:
-            raise ValueError(
-                "Unsupported model_identifier "
-                f"'{value}'. Expected one of {list(SUPPORTED_MODEL_IDENTIFIERS)}."
-            )
-        return value
+    @validator("model_spec")
+    def validate_model_spec(cls, value: Dict[str, Any]) -> Dict[str, Any]:
+        return _validate_model_spec_input(value)
 
     @validator("conditions")
     def validate_conditions(cls, value: Dict[str, Condition]) -> Dict[str, Condition]:
@@ -253,16 +258,6 @@ class EstimateDoeParametersRequest(StrictBaseModel):
             raise ValueError("measurements must contain at least one experiment.")
         return value
 
-    @validator("parameter_ranges")
-    def validate_parameter_ranges(
-        cls, value: Dict[str, List[float]]
-    ) -> Dict[str, List[float]]:
-        return _validate_range_map(
-            map_name="parameter_ranges",
-            value=value,
-            required_keys=REQUIRED_PARAMETER_NAMES,
-        )
-
     @validator("initial_parameters")
     def validate_initial_parameters(
         cls, value: Optional[Dict[str, float]]
@@ -277,11 +272,6 @@ class EstimateDoeParametersRequest(StrictBaseModel):
 
     @root_validator
     def validate_label_alignment(cls, values: Dict[str, Any]) -> Dict[str, Any]:
-        model_identifier = values.get("model_identifier")
-        model_spec = values.get("model_spec")
-        if model_identifier == DYNAMIC_MODEL_IDENTIFIER and model_spec is None:
-            raise ValueError("model_spec is required for dynamic model_identifier.")
-
         conditions = values.get("conditions") or {}
         measurements = values.get("measurements") or {}
 
@@ -395,10 +385,8 @@ class ProposalConfig(StrictBaseModel):
 
 class ProposeDoeExperimentsRequest(StrictBaseModel):
     contract_version: str = Field(TOOL_CONTRACT_VERSION)
-    model_identifier: str = Field(DYNAMIC_MODEL_IDENTIFIER)
-    model_spec: Optional[Dict[str, Any]] = None
+    model_spec: Dict[str, Any]
     condition_ranges: Dict[str, List[float]]
-    parameter_ranges: Dict[str, List[float]]
     parameters: Dict[str, float]
     history: HistoryConfig
     proposal_config: ProposalConfig
@@ -411,14 +399,9 @@ class ProposeDoeExperimentsRequest(StrictBaseModel):
             )
         return value
 
-    @validator("model_identifier")
-    def validate_model_identifier(cls, value: str) -> str:
-        if value not in SUPPORTED_MODEL_IDENTIFIERS:
-            raise ValueError(
-                "Unsupported model_identifier "
-                f"'{value}'. Expected one of {list(SUPPORTED_MODEL_IDENTIFIERS)}."
-            )
-        return value
+    @validator("model_spec")
+    def validate_model_spec(cls, value: Dict[str, Any]) -> Dict[str, Any]:
+        return _validate_model_spec_input(value)
 
     @validator("condition_ranges")
     def validate_condition_ranges(
@@ -430,16 +413,6 @@ class ProposeDoeExperimentsRequest(StrictBaseModel):
             required_keys=REQUIRED_CONDITION_NAMES,
         )
 
-    @validator("parameter_ranges")
-    def validate_parameter_ranges(
-        cls, value: Dict[str, List[float]]
-    ) -> Dict[str, List[float]]:
-        return _validate_range_map(
-            map_name="parameter_ranges",
-            value=value,
-            required_keys=REQUIRED_PARAMETER_NAMES,
-        )
-
     @validator("parameters")
     def validate_parameters(cls, value: Dict[str, float]) -> Dict[str, float]:
         return _validate_scalar_map(
@@ -447,15 +420,6 @@ class ProposeDoeExperimentsRequest(StrictBaseModel):
             value=value,
             required_keys=REQUIRED_PARAMETER_NAMES,
         )
-
-    @root_validator
-    def validate_dynamic_model_spec(cls, values: Dict[str, Any]) -> Dict[str, Any]:
-        model_identifier = values.get("model_identifier")
-        model_spec = values.get("model_spec")
-        if model_identifier == DYNAMIC_MODEL_IDENTIFIER and model_spec is None:
-            raise ValueError("model_spec is required for dynamic model_identifier.")
-        return values
-
 
 class RunMetadata(StrictBaseModel):
     model_identifier: str

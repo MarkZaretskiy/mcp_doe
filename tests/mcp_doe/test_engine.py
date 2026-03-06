@@ -6,7 +6,6 @@ import numpy as np
 import pytest
 
 from mcp_doe.mcp_contracts import (
-    DYNAMIC_MODEL_IDENTIFIER,
     EstimateDoeParametersRequest,
     ProposeDoeExperimentsRequest,
     REQUIRED_CONDITION_NAMES,
@@ -27,15 +26,9 @@ def _estimate_payload(
 ) -> Dict[str, Any]:
     return {
         "contract_version": "1.0",
-        "model_identifier": DYNAMIC_MODEL_IDENTIFIER,
         "model_spec": _dynamic_model_spec(),
         "conditions": conditions,
         "measurements": measurements,
-        "parameter_ranges": {
-            "q": [100.0, 2000.0],
-            "K_A": [0.01, 2.0],
-            "K_B": [0.01, 2.0],
-        },
         "optimizer": {
             "iterations": 12,
             "rtol": 1e-6,
@@ -47,18 +40,12 @@ def _estimate_payload(
 def _propose_payload(conditions: Dict[str, Dict[str, float]]) -> Dict[str, Any]:
     return {
         "contract_version": "1.0",
-        "model_identifier": DYNAMIC_MODEL_IDENTIFIER,
         "model_spec": _dynamic_model_spec(),
         "condition_ranges": {
             "A": [0.1, 5.0],
             "B": [0.1, 5.0],
             "E": [0.1, 5.0],
             "temperature": [0.0, 100.0],
-        },
-        "parameter_ranges": {
-            "q": [100.0, 2000.0],
-            "K_A": [0.01, 2.0],
-            "K_B": [0.01, 2.0],
         },
         "parameters": {
             "q": 818.4,
@@ -162,27 +149,18 @@ def test_engine_propose_is_deterministic_for_seed(
     assert response_one.loss_trace == response_two.loss_trace
 
 
-def test_engine_rejects_non_dynamic_model_identifier() -> None:
+def test_engine_rejects_empty_model_spec() -> None:
     engine = DoeEngine()
 
     with pytest.raises(ToolExecutionError) as exc_info:
-        engine._create_model("simple_enzyme_v1")
+        engine._create_model({})
 
-    assert exc_info.value.code == "unsupported_model"
-
-
-def test_engine_rejects_unknown_model_identifier() -> None:
-    engine = DoeEngine()
-
-    with pytest.raises(ToolExecutionError) as exc_info:
-        engine._create_model("missing_model")
-
-    assert exc_info.value.code == "unsupported_model"
+    assert exc_info.value.code == "invalid_model_spec"
 
 
 def test_engine_creates_dynamic_enzyme_model_from_dict() -> None:
     engine = DoeEngine()
-    model = engine._create_model(DYNAMIC_MODEL_IDENTIFIER, _dynamic_model_spec())
+    model = engine._create_model(_dynamic_model_spec())
 
     assert isinstance(model, CustomODESystem)
 
@@ -191,8 +169,8 @@ def test_engine_dynamic_model_creation_is_not_cached() -> None:
     engine = DoeEngine()
     model_spec = _dynamic_model_spec()
 
-    model_one = engine._create_model(DYNAMIC_MODEL_IDENTIFIER, model_spec)
-    model_two = engine._create_model(DYNAMIC_MODEL_IDENTIFIER, _dynamic_model_spec())
+    model_one = engine._create_model(model_spec)
+    model_two = engine._create_model(_dynamic_model_spec())
 
     assert model_one is not model_two
 
@@ -203,7 +181,7 @@ def test_engine_rejects_dynamic_model_with_invalid_spec() -> None:
     model_spec["initial_state"].pop("A")
 
     with pytest.raises(ToolExecutionError) as exc_info:
-        engine._create_model(DYNAMIC_MODEL_IDENTIFIER, model_spec)
+        engine._create_model(model_spec)
 
     assert exc_info.value.code == "invalid_model_spec"
 

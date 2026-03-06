@@ -11,7 +11,6 @@ except ImportError:  # pragma: no cover
     from pydantic import ValidationError
 
 from mcp_doe.mcp_contracts import (
-    DYNAMIC_MODEL_IDENTIFIER,
     EstimateDoeParametersRequest,
     ProposeDoeExperimentsRequest,
 )
@@ -23,15 +22,9 @@ def _estimate_payload(
 ) -> Dict[str, Any]:
     return {
         "contract_version": "1.0",
-        "model_identifier": DYNAMIC_MODEL_IDENTIFIER,
         "model_spec": _dynamic_model_spec(),
         "conditions": deepcopy(conditions),
         "measurements": deepcopy(measurements),
-        "parameter_ranges": {
-            "q": [100.0, 2000.0],
-            "K_A": [0.01, 2.0],
-            "K_B": [0.01, 2.0],
-        },
     }
 
 
@@ -40,18 +33,12 @@ def _propose_payload(
 ) -> Dict[str, Any]:
     return {
         "contract_version": "1.0",
-        "model_identifier": DYNAMIC_MODEL_IDENTIFIER,
         "model_spec": _dynamic_model_spec(),
         "condition_ranges": {
             "A": [0.1, 5.0],
             "B": [0.1, 5.0],
             "E": [0.1, 5.0],
             "temperature": [0.0, 100.0],
-        },
-        "parameter_ranges": {
-            "q": [100.0, 2000.0],
-            "K_A": [0.01, 2.0],
-            "K_B": [0.01, 2.0],
         },
         "parameters": {
             "q": 818.4,
@@ -108,12 +95,10 @@ def test_estimate_request_applies_defaults(
 ) -> None:
     payload = _estimate_payload(conditions_fixture, measurements_fixture)
     payload.pop("contract_version")
-    payload.pop("model_identifier")
 
     parsed = EstimateDoeParametersRequest.parse_obj(payload)
 
     assert parsed.contract_version == "1.0"
-    assert parsed.model_identifier == DYNAMIC_MODEL_IDENTIFIER
     assert parsed.optimizer.iterations == 512
     assert parsed.optimizer.dtype == "float32"
 
@@ -129,12 +114,49 @@ def test_estimate_request_rejects_bad_contract_version(
         EstimateDoeParametersRequest.parse_obj(payload)
 
 
-def test_estimate_request_rejects_unsupported_model(
+def test_estimate_request_rejects_unknown_field(
     conditions_fixture: Dict[str, Dict[str, float]],
     measurements_fixture: Dict[str, Dict[str, Any]],
 ) -> None:
     payload = _estimate_payload(conditions_fixture, measurements_fixture)
-    payload["model_identifier"] = "unknown_model"
+    payload["extra_field"] = "unknown"
+
+    with pytest.raises(ValidationError):
+        EstimateDoeParametersRequest.parse_obj(payload)
+
+
+def test_estimate_request_rejects_legacy_model_identifier(
+    conditions_fixture: Dict[str, Dict[str, float]],
+    measurements_fixture: Dict[str, Dict[str, Any]],
+) -> None:
+    payload = _estimate_payload(conditions_fixture, measurements_fixture)
+    payload["model_identifier"] = "enzyme_model_from_dict_v1"
+
+    with pytest.raises(ValidationError):
+        EstimateDoeParametersRequest.parse_obj(payload)
+
+
+def test_estimate_request_rejects_legacy_parameter_ranges(
+    conditions_fixture: Dict[str, Dict[str, float]],
+    measurements_fixture: Dict[str, Dict[str, Any]],
+) -> None:
+    payload = _estimate_payload(conditions_fixture, measurements_fixture)
+    payload["parameter_ranges"] = {
+        "q": [100.0, 2000.0],
+        "K_A": [0.01, 2.0],
+        "K_B": [0.01, 2.0],
+    }
+
+    with pytest.raises(ValidationError):
+        EstimateDoeParametersRequest.parse_obj(payload)
+
+
+def test_estimate_request_rejects_missing_model_spec_parameters(
+    conditions_fixture: Dict[str, Dict[str, float]],
+    measurements_fixture: Dict[str, Dict[str, Any]],
+) -> None:
+    payload = _estimate_payload(conditions_fixture, measurements_fixture)
+    payload["model_spec"].pop("parameters")
 
     with pytest.raises(ValidationError):
         EstimateDoeParametersRequest.parse_obj(payload)
@@ -224,7 +246,41 @@ def test_propose_request_rejects_history_alignment_mismatch(
         ProposeDoeExperimentsRequest.parse_obj(payload)
 
 
-def test_estimate_request_requires_model_spec_for_dynamic_identifier(
+def test_propose_request_rejects_legacy_model_identifier(
+    conditions_fixture: Dict[str, Dict[str, float]],
+) -> None:
+    payload = _propose_payload(conditions_fixture)
+    payload["model_identifier"] = "enzyme_model_from_dict_v1"
+
+    with pytest.raises(ValidationError):
+        ProposeDoeExperimentsRequest.parse_obj(payload)
+
+
+def test_propose_request_rejects_legacy_parameter_ranges(
+    conditions_fixture: Dict[str, Dict[str, float]],
+) -> None:
+    payload = _propose_payload(conditions_fixture)
+    payload["parameter_ranges"] = {
+        "q": [100.0, 2000.0],
+        "K_A": [0.01, 2.0],
+        "K_B": [0.01, 2.0],
+    }
+
+    with pytest.raises(ValidationError):
+        ProposeDoeExperimentsRequest.parse_obj(payload)
+
+
+def test_propose_request_rejects_invalid_model_spec_parameter_bounds(
+    conditions_fixture: Dict[str, Dict[str, float]],
+) -> None:
+    payload = _propose_payload(conditions_fixture)
+    payload["model_spec"]["parameters"]["q"] = [2000.0, 100.0]
+
+    with pytest.raises(ValidationError):
+        ProposeDoeExperimentsRequest.parse_obj(payload)
+
+
+def test_estimate_request_requires_model_spec(
     conditions_fixture: Dict[str, Dict[str, float]],
     measurements_fixture: Dict[str, Dict[str, Any]],
 ) -> None:
@@ -235,7 +291,7 @@ def test_estimate_request_requires_model_spec_for_dynamic_identifier(
         EstimateDoeParametersRequest.parse_obj(payload)
 
 
-def test_propose_request_requires_model_spec_for_dynamic_identifier(
+def test_propose_request_requires_model_spec(
     conditions_fixture: Dict[str, Dict[str, float]],
 ) -> None:
     payload = _propose_payload(conditions_fixture)
@@ -245,7 +301,7 @@ def test_propose_request_requires_model_spec_for_dynamic_identifier(
         ProposeDoeExperimentsRequest.parse_obj(payload)
 
 
-def test_dynamic_identifier_is_valid_when_model_spec_is_provided(
+def test_estimate_request_is_valid_when_model_spec_is_provided(
     conditions_fixture: Dict[str, Dict[str, float]],
     measurements_fixture: Dict[str, Dict[str, Any]],
 ) -> None:
@@ -253,16 +309,14 @@ def test_dynamic_identifier_is_valid_when_model_spec_is_provided(
     payload["model_spec"] = _dynamic_model_spec()
 
     parsed = EstimateDoeParametersRequest.parse_obj(payload)
-    assert parsed.model_identifier == DYNAMIC_MODEL_IDENTIFIER
     assert parsed.model_spec is not None
 
 
-def test_dynamic_propose_identifier_is_valid_when_model_spec_is_provided(
+def test_propose_request_is_valid_when_model_spec_is_provided(
     conditions_fixture: Dict[str, Dict[str, float]],
 ) -> None:
     payload = _propose_payload(conditions_fixture)
     payload["model_spec"] = _dynamic_model_spec()
 
     parsed = ProposeDoeExperimentsRequest.parse_obj(payload)
-    assert parsed.model_identifier == DYNAMIC_MODEL_IDENTIFIER
     assert parsed.model_spec is not None

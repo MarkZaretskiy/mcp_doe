@@ -94,29 +94,17 @@ class DoeEngine:
 
     def _create_model(
         self,
-        model_identifier: str,
-        model_spec: Dict[str, Any] | None = None,
+        model_spec: Dict[str, Any],
     ) -> ODEModel[ParameterTuple]:
-        if model_identifier == DYNAMIC_MODEL_IDENTIFIER:
-            if model_spec is None or len(model_spec) == 0:
-                raise _invalid_model_spec(
-                    "model_spec is required for dynamic model_identifier."
-                )
-            try:
-                return CustomODESystem(model_spec)
-            except Exception as exc:
-                raise _invalid_model_spec(
-                    "Failed to construct CustomODESystem from model_spec.",
-                    details={"type": type(exc).__name__},
-                ) from exc
-        raise ToolExecutionError(
-            code="unsupported_model",
-            message="Unsupported model_identifier.",
-            details={
-                "model_identifier": model_identifier,
-                "supported_models": [DYNAMIC_MODEL_IDENTIFIER],
-            },
-        )
+        if len(model_spec) == 0:
+            raise _invalid_model_spec("model_spec must be a non-empty object.")
+        try:
+            return CustomODESystem(model_spec)
+        except Exception as exc:
+            raise _invalid_model_spec(
+                "Failed to construct CustomODESystem from model_spec.",
+                details={"type": type(exc).__name__},
+            ) from exc
 
     @staticmethod
     def _dtype_from_name(dtype_name: str) -> Any:
@@ -140,8 +128,53 @@ class DoeEngine:
         )
 
     @staticmethod
-    def _parameter_ranges_tuple(ranges: Dict[str, List[float]]) -> ParameterTuple:
-        return ParameterTuple(*[ranges[name] for name in REQUIRED_PARAMETER_NAMES])
+    def _parameter_ranges_from_model_spec(model_spec: Dict[str, Any]) -> ParameterTuple:
+        parameters = model_spec.get("parameters")
+        if not isinstance(parameters, dict):
+            raise _invalid_model_spec("model_spec.parameters must be an object.")
+
+        required = set(REQUIRED_PARAMETER_NAMES)
+        provided = set(parameters.keys())
+        if provided != required:
+            missing = sorted(required - provided)
+            extra = sorted(provided - required)
+            details: Dict[str, Any] = {}
+            if missing:
+                details["missing_keys"] = missing
+            if extra:
+                details["unexpected_keys"] = extra
+            raise _invalid_model_spec(
+                "model_spec.parameters keys mismatch.",
+                details=details or None,
+            )
+
+        cleaned: Dict[str, List[float]] = {}
+        for name in REQUIRED_PARAMETER_NAMES:
+            bounds = parameters[name]
+            if not isinstance(bounds, (list, tuple)) or len(bounds) != 2:
+                raise _invalid_model_spec(
+                    f"model_spec.parameters.{name} must have exactly two values."
+                )
+
+            try:
+                low = float(bounds[0])
+                high = float(bounds[1])
+            except (TypeError, ValueError) as exc:
+                raise _invalid_model_spec(
+                    f"model_spec.parameters.{name} must contain numeric values."
+                ) from exc
+
+            if not np.isfinite(low) or not np.isfinite(high):
+                raise _invalid_model_spec(
+                    f"model_spec.parameters.{name} bounds must be finite."
+                )
+            if high <= low:
+                raise _invalid_model_spec(
+                    f"model_spec.parameters.{name} must satisfy high > low."
+                )
+            cleaned[name] = [low, high]
+
+        return ParameterTuple(*[cleaned[name] for name in REQUIRED_PARAMETER_NAMES])
 
     @staticmethod
     def _condition_ranges_tuple(ranges: Dict[str, List[float]]) -> Conditions:
@@ -151,7 +184,7 @@ class DoeEngine:
         self,
         request: EstimateDoeParametersRequest,
     ) -> EstimateDoeParametersResponse:
-        model = self._create_model(request.model_identifier, request.model_spec)
+        model = self._create_model(request.model_spec)
         dtype = self._dtype_from_name(request.optimizer.dtype)
         ordered_labels = sorted(request.conditions.keys())
 
@@ -162,7 +195,7 @@ class DoeEngine:
             label: request.measurements[label].dict() for label in ordered_labels
         }
 
-        parameter_ranges = self._parameter_ranges_tuple(request.parameter_ranges)
+        parameter_ranges = self._parameter_ranges_from_model_spec(request.model_spec)
         initial = (
             self._parameter_tuple(request.initial_parameters)
             if request.initial_parameters is not None
@@ -212,7 +245,7 @@ class DoeEngine:
             prediction_payload[label] = series_values
 
         metadata = RunMetadata(
-            model_identifier=request.model_identifier,
+            model_identifier=DYNAMIC_MODEL_IDENTIFIER,
             model_version=self.model_version,
             solver={
                 "id": "optax.lbfgs",
@@ -247,13 +280,13 @@ class DoeEngine:
         self,
         request: ProposeDoeExperimentsRequest,
     ) -> ProposeDoeExperimentsResponse:
-        # Slightly adapted version from https://github.com/mborisyak/doe/README.md 
-        model = self._create_model(request.model_identifier, request.model_spec)
+        # Slightly adapted version from https://github.com/mborisyak/doe/README.md
+        model = self._create_model(request.model_spec)
         dtype = jnp.float32
         ordered_labels = sorted(request.history.conditions.keys())
 
         condition_ranges = self._condition_ranges_tuple(request.condition_ranges)
-        parameter_ranges = self._parameter_ranges_tuple(request.parameter_ranges)
+        parameter_ranges = self._parameter_ranges_from_model_spec(request.model_spec)
         fisher = Fisher(
             model,
             condition_ranges=condition_ranges,
@@ -336,7 +369,7 @@ class DoeEngine:
             proposed_conditions.append(Condition.parse_obj(as_dict))
 
         metadata = RunMetadata(
-            model_identifier=request.model_identifier,
+            model_identifier=DYNAMIC_MODEL_IDENTIFIER,
             model_version=self.model_version,
             solver={
                 "id": "fisher.armijo",

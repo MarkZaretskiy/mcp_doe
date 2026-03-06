@@ -1,6 +1,29 @@
 {
   "contract_version": "1.0",
-  "model_identifier": "simple_enzyme_v1",
+  "model_spec": {
+    "states": ["A", "B", "E"],
+    "parameters": {
+      "q": [100.0, 2000.0],
+      "K_A": [0.01, 2.0],
+      "K_B": [0.01, 2.0]
+    },
+    "initial_state": {
+      "A": "A0",
+      "B": "B0",
+      "E": "E0"
+    },
+    "algebraics": {
+      "rate": "E * q * A / (K_A + A) * B / (K_B + B)"
+    },
+    "rhs": {
+      "A": "-rate",
+      "B": "-rate",
+      "E": "0"
+    },
+    "observables": {
+      "A": "A"
+    }
+  },
   "conditions": {
     "experiment 1": {
       "A": 1.0,
@@ -25,15 +48,9 @@
       "measurements": [0.5427436229457682, 0.32946896884835236, 0.22967635667338676]
     }
   },
-  "parameter_ranges": {
-    "q": [100.0, 2000.0],
-    "K_A": [0.01, 2.0],
-    "K_B": [0.01, 2.0]
-  },
   "optimizer": {
     "iterations": 16,
     "rtol": 1e-6,
     "dtype": "float32"
   }
 }
-
